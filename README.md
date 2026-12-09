@@ -29,6 +29,8 @@ Spice up your Obsidian notes with custom fonts! Obsidian doesn't make it easy to
 
 The plugin scans a `fonts` folder at your vault root **and** `.obsidian/fonts` automatically — drop fonts in either (or point it at a custom folder) and hit **Reload**; no restart needed. Only the fonts you actually use are loaded, so startup stays light.
 
+Use **Import fonts** in the plugin settings on desktop or mobile to choose font files from your device and copy them into the custom fonts folder, or `.obsidian/fonts` if no custom folder is set. Existing files are never overwritten. On desktop, **Open folder** opens that destination in your file manager.
+
 ### Three independent font roles
 
 Set a different font for each part of Obsidian — or leave any of them on **Default** to keep Obsidian's own font:
