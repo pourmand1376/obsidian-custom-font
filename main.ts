@@ -1,5 +1,6 @@
 import {
 	App,
+	FileSystemAdapter,
 	Notice,
 	Platform,
 	Plugin,
@@ -744,6 +745,18 @@ class FontSettingTab extends PluginSettingTab {
 					await this.plugin.load_plugin();
 				});
 			});
+		this.render_import_fonts(containerEl);
+		if (!Platform.isMobile && this.app.vault.adapter instanceof FileSystemAdapter) {
+			new Setting(containerEl)
+				.setName("Open fonts folder")
+				.setDesc(
+					`Open the custom folder above, or '${this.app.vault.configDir}/fonts' if none is set, in your file manager.`
+				)
+				.addButton((button) => {
+					button.setButtonText("Open folder");
+					button.onClick(() => void this.open_font_folder());
+				});
+		}
 		this.render_reload(containerEl);
 
 		if (options.length === 0) {
@@ -808,6 +821,116 @@ class FontSettingTab extends PluginSettingTab {
 		new Setting(containerEl).setName("Info").setHeading();
 		this.render_docs(containerEl);
 		this.render_font_reference(containerEl);
+	}
+
+	private async open_font_folder() {
+		const adapter = this.app.vault.adapter;
+		if (!(adapter instanceof FileSystemAdapter)) {
+			new Notice("Opening the fonts folder is unavailable on this device.");
+			return;
+		}
+
+		const folder = this.plugin.settings.font_folder.trim() ||
+			`${this.app.vault.configDir}/fonts`;
+		try {
+			if (!(await adapter.exists(folder))) {
+				await adapter.mkdir(folder);
+			}
+			await adapter.list(folder);
+			// eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef -- Electron's renderer API requires a desktop-only require.
+			const { shell } = require("electron") as {
+				shell: { openPath(path: string): Promise<string> };
+			};
+			const error = await shell.openPath(adapter.getFullPath(folder));
+			if (error) throw new Error(error);
+		} catch (error) {
+			console.error(`Error opening fonts folder ${folder}:`, error);
+			new Notice(`Could not open fonts folder '${folder}'. Check the path and try again.`);
+		}
+	}
+
+	private render_import_fonts(containerEl: HTMLElement) {
+		const input = containerEl.createEl("input", {
+			attr: {
+				type: "file",
+				accept: FONT_EXTENSIONS.map((extension) => `.${extension}`).join(","),
+				multiple: "",
+			},
+		});
+		input.setAttribute("hidden", "");
+		input.addEventListener("change", () => {
+			const files = Array.from(input.files ?? []);
+			input.value = "";
+			if (files.length > 0) void this.import_fonts(files);
+		});
+
+		new Setting(containerEl)
+			.setName("Import fonts")
+			.setDesc(
+				"Choose font files from your device to copy into the configured fonts folder. Existing files are not overwritten."
+			)
+			.addButton((button) => {
+				button.setButtonText("Choose files");
+				button.onClick(() => input.click());
+			});
+	}
+
+	private async import_fonts(files: File[]) {
+		const adapter = this.app.vault.adapter;
+		const folder = with_trailing_slash(
+			this.plugin.settings.font_folder.trim() ||
+				`${this.app.vault.configDir}/fonts`
+		);
+		let imported = 0;
+		let skipped = 0;
+		const failed: string[] = [];
+
+		try {
+			if (!(await adapter.exists(folder))) {
+				await adapter.mkdir(folder);
+			}
+		} catch (error) {
+			console.error(`Error creating fonts folder ${folder}:`, error);
+			new Notice(`Could not create fonts folder '${folder}'.`);
+			return;
+		}
+
+		for (const file of files) {
+			const filename = basename(file.name.replace(/\\/g, "/"));
+			if (!is_font_file(filename)) {
+				skipped++;
+				continue;
+			}
+
+			const path = folder + filename;
+			try {
+				if (await adapter.exists(path)) {
+					skipped++;
+					continue;
+				}
+				await adapter.writeBinary(path, await file.arrayBuffer());
+				imported++;
+			} catch (error) {
+				console.error(`Error importing font ${file.name} to ${path}:`, error);
+				failed.push(filename);
+			}
+		}
+
+		if (imported > 0) {
+			try {
+				await this.plugin.load_plugin();
+				this.display();
+			} catch (error) {
+				console.error("Error reloading fonts after import:", error);
+				new Notice("Fonts were imported, but could not be reloaded.");
+				return;
+			}
+		}
+
+		const summary = [`Imported ${imported} font${imported === 1 ? "" : "s"}.`];
+		if (skipped > 0) summary.push(`Skipped ${skipped} unsupported or existing file${skipped === 1 ? "" : "s"}.`);
+		if (failed.length > 0) summary.push(`Failed: ${failed.join(", ")}.`);
+		new Notice(summary.join(" "));
 	}
 
 	// Ensure the config-dir fonts folder (and any custom folder) exist so users
